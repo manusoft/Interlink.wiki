@@ -19,15 +19,19 @@
 7. [Notifications](#notifications)
 8. [Pipeline behaviors](#pipeline-behaviors)
 9. [Pre and post processors](#pre-and-post-processors)
-10. [Exceptions](#exceptions)
-11. [Interlink.Extensions.Logging](#interlinkextensionslogging)
-12. [Interlink.Extensions.Validation](#interlinkextensionsvalidation)
-13. [Interlink.AspNetCore](#interlinkaspnetcore)
-14. [Interlink.Analyzers](#interlinkanalyzers)
-15. [ASP.NET Core controller examples](#aspnet-core-controller-examples)
-16. [API reference (overview)](#api-reference-overview)
-17. [Versioning and releases](#versioning-and-releases)
-18. [Troubleshooting](#troubleshooting)
+12. [Streaming requests](#streaming-requests)
+13. [Notification publish strategies](#notification-publish-strategies)
+14. [Notification pipeline behaviors](#notification-pipeline-behaviors)
+15. [Request timeout](#request-timeout)
+16. [Exceptions](#exceptions)
+17. [Interlink.Extensions.Logging](#interlinkextensionslogging)
+18. [Interlink.Extensions.Validation](#interlinkextensionsvalidation)
+19. [Interlink.AspNetCore](#interlinkaspnetcore)
+20. [Interlink.Analyzers](#interlinkanalyzers)
+21. [ASP.NET Core controller examples](#aspnet-core-controller-examples)
+22. [API reference (overview)](#api-reference-overview)
+23. [Versioning and releases](#versioning-and-releases)
+24. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -35,12 +39,15 @@
 
 - Request/response mediation (`ISender`)
 - Publish/subscribe notifications (`IPublisher`)
+- Streaming requests IStreamRequest / CreateStream
+- Unified `IMediator` combines `ISender` + `IPublisher`
+- Unit support for fire-and-forget / void commands `IRequest` or `IRequest`
 - Pipeline behaviors (ordered)
 - Pre/post processors
 - Assembly scanning and DI registration (`AddInterlink`)
 - Optional custom service factory
 - Void-style commands via `IRequest` + `Unit`
-- `HandlerNotFoundException`
+- Dedicated `HandlerNotFoundException`
 - Optional packages: logging, FluentValidation, ASP.NET Core, analyzer
 - Compatible with .NET Standard 2.0+ through modern .NET (see package TFMs)
 
@@ -282,6 +289,94 @@ public sealed class MyPost : IRequestPostProcessor<GetAllPetsQuery, List<string>
 ```
 
 Discovered automatically by `AddInterlink` assembly scanning.
+
+---
+
+## Streaming requests
+
+```csharp
+public sealed record ExportPetsStream : IStreamRequest<PetDto>;
+
+public sealed class ExportPetsStreamHandler : IStreamRequestHandler<ExportPetsStream, PetDto>
+{
+    public async IAsyncEnumerable<PetDto> Handle(
+        ExportPetsStream request,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (var pet in _repository.StreamAllAsync(cancellationToken))
+            yield return pet;
+    }
+}
+
+// Consumer
+await foreach (var pet in sender.CreateStream(new ExportPetsStream(), ct))
+{
+    // process each item
+}
+
+// or via IMediator
+await foreach (var pet in mediator.CreateStream(new ExportPetsStream(), ct))
+{
+    // ...
+}
+```
+
+Register stream pipeline behaviors:
+
+```csharp
+builder.Services.AddInterlink(options =>
+{
+    options.AddStreamBehavior(typeof(MyStreamBehavior<,>));
+}, typeof(MyHandler).Assembly);
+```
+---
+
+## Notification publish strategies
+
+```csharp
+builder.Services.AddInterlink(options =>
+{
+    options.PublishStrategy = PublishStrategy.Parallel; // or Sequential (default)
+}, typeof(MyHandler).Assembly);
+```
+
+- **Sequential** — handlers run one after another (ordering preserved).
+- **Parallel** — handlers run concurrently via `Task.WhenAll`.
+
+---
+
+## Notification pipeline behaviors
+
+```csharp
+public sealed class NotificationLoggingBehavior<TNotification> : INotificationPipelineBehavior<TNotification>
+    where TNotification : INotification
+{
+    public async Task Handle(
+        TNotification notification,
+        NotificationHandlerDelegate next,
+        CancellationToken cancellationToken)
+    {
+        // before
+        await next(cancellationToken);
+        // after
+    }
+}
+
+builder.Services.AddInterlink(options =>
+{
+    options.AddNotificationBehavior(typeof(NotificationLoggingBehavior<>));
+});
+```
+---
+## Request timeout
+
+```csharp
+builder.Services.AddInterlink(options =>
+{
+    options.DefaultRequestTimeout = TimeSpan.FromSeconds(30);
+}, typeof(MyHandler).Assembly);
+```
+Registers `TimeoutBehavior<,>` automatically. Exceeding the timeout throws TimeoutException.
 
 ---
 
