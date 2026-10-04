@@ -35,23 +35,25 @@
 
 ---
 
-## Features
+## ✨ Features
 
-- Request/response mediation (`ISender`)
-- Publish/subscribe notifications (`IPublisher`)
-- Streaming requests IStreamRequest / CreateStream
-- Unified `IMediator` combines `ISender` + `IPublisher`
-- Unit support for fire-and-forget / void commands `IRequest` or `IRequest`
-- Pipeline behaviors (ordered)
-- Pre/post processors
-- Notification publish strategies and Notification pipeline behaviors
-- Request timeout
-- Assembly scanning and DI registration (`AddInterlink`)
-- Optional custom service factory
-- Void-style commands via `IRequest` + `Unit`
-- Dedicated `HandlerNotFoundException`
-- Optional packages: logging, FluentValidation, ASP.NET Core, analyzer
-- Compatible with .NET Standard 2.0+ through modern .NET (see package TFMs)
+- 🧩 Simple mediator pattern for request/response
+- 🔁 Publish/Subscribe notification system
+- ⚡ Notification publish strategies (sequential / parallel)
+- 🔔 Notification pipeline behaviors
+- ⏱️ Optional request timeout behavior
+- 📡 Streaming requests (`IStreamRequest` / `CreateStream`)
+- 🎯 Unified `IMediator` combines `ISender` + `IPublisher`
+- 🧠 Request/response mediation (`ISender`)
+- 🪝Publish/subscribe notifications (`IPublisher`)
+- ⚪ Unit support for fire-and-forget / void commands (`IRequest` / `IRequest<Unit>`)
+- 🔧 Pipeline behaviors (logging, validation, etc.) (ordered)
+- 🔄 Pre and Post Processors for enhanced lifecycle control
+- 🔍 Assembly scanning and DI registration (`AddInterlink`)
+- 🧪 Optional custom service factory
+- 🚨 Dedicated `HandlerNotFoundException`
+- 📦 Optional packages: logging, FluentValidation, ASP.NET Core, analyzer
+- ✅ Compatible with .NET Standard 2.0+ through modern .NET (see package TFMs)
 
 ---
 
