@@ -35,7 +35,7 @@
 
 ---
 
-## ✨ Features
+## Features
 
 - 🧩 Simple mediator pattern for request/response
 - 🔁 Publish/Subscribe notification system
