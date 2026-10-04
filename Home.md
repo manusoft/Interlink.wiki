@@ -44,6 +44,8 @@
 - Unit support for fire-and-forget / void commands `IRequest` or `IRequest`
 - Pipeline behaviors (ordered)
 - Pre/post processors
+- Notification publish strategies and Notification pipeline behaviors
+- Request timeout
 - Assembly scanning and DI registration (`AddInterlink`)
 - Optional custom service factory
 - Void-style commands via `IRequest` + `Unit`
