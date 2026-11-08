@@ -27,11 +27,11 @@
 17. [Interlink.Extensions.Logging](#interlinkextensionslogging)
 18. [Interlink.Extensions.Validation](#interlinkextensionsvalidation)
 19. [Interlink.AspNetCore](#interlinkaspnetcore)
-20. [Interlink.Analyzers](#interlinkanalyzers)
-21. [Interlink.Extensions.Telemetry](#-telemetry)
-22. [ASP.NET Core controller examples](#aspnetcorecontrollerexamples)
-23. [Notification exception handlers (outbox-friendly)](#notification-exception-handlers-outbox-friendl)
-24. [Notification exception strategies](#%EF%B8%8F-notification-exception-strategies)
+20. [ASP.NET Core controller examples](#aspnetcorecontrollerexamples)
+21. [Interlink.Analyzers](#interlinkanalyzers)
+22. [Interlink.Extensions.Telemetry](#-telemetry)
+23. [Notification exception strategies](#%EF%B8%8F-notification-exception-strategies)
+24. [Notification exception handlers (outbox-friendly)](#notification-exception-handlers-outbox-friendl)
 25. [API reference (overview)](#api-reference-overview)
 26. [Versioning and releases](#versioning-and-releases)
 27. [Troubleshooting](#troubleshooting)
@@ -469,6 +469,45 @@ FluentValidation support is detected at runtime (no hard dependency from the ASP
 
 ---
 
+## ASP.NET Core controller examples
+
+```csharp
+[ApiController]
+[Route("api/[controller]")]
+public class PetsController(ISender sender) : ControllerBase
+{
+    [HttpGet]
+    public async Task<ActionResult<List<string>>> GetAll(CancellationToken ct)
+    {
+        var pets = await sender.Send(new GetAllPetsQuery(), ct);
+        return Ok(pets);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Create([FromBody] CreatePetRequest body, CancellationToken ct)
+    {
+        await sender.Send(new CreatePetCommand(body.Name), ct);
+        return Created();
+    }
+
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> Delete(int id, CancellationToken ct)
+    {
+        await sender.Send(new DeletePetCommand(id), ct);
+        return NoContent();
+    }
+}
+
+public sealed record CreatePetRequest(string Name);
+```
+
+| HTTP | Interlink | Typical result |
+|------|-----------|----------------|
+| GET | `IRequest<T>` | `Ok(result)` |
+| POST / PUT / DELETE | `IRequest` | `Created()` / `NoContent()` |
+
+---
+
 ## Interlink.Analyzers
 
 Roslyn analyzer that reports **ILINK001** when a type implements `IRequest<TResponse>` (or `IRequest`) but no matching `IRequestHandler<,>` exists in the compilation.
@@ -643,6 +682,39 @@ Core **Interlink** package: add only where you call `ISender` / define handlers.
 
 ---
 
+## 📊 Telemetry
+
+```bash
+dotnet add package Interlink.Extensions.Telemetry
+```
+
+```csharp
+builder.Services.AddInterlink(typeof(MyHandler).Assembly);
+builder.Services.AddInterlinkTelemetry();
+```
+
+Subscribe to activity source **`Interlink`** in OpenTelemetry:
+
+```csharp
+builder.Services.AddOpenTelemetry()
+    .WithTracing(t => t
+        .AddSource("Interlink")
+        .AddAspNetCoreInstrumentation()
+        .AddOtlpExporter());
+```
+
+| Operation | Activity name |
+|-----------|----------------|
+| `Send` | `Interlink.Send {Request}` |
+| `Publish` | `Interlink.Publish {Notification}` |
+| `CreateStream` | `Interlink.CreateStream {Request}` |
+
+Failed operations set activity status to **Error** and add exception tags.
+
+---
+
+---
+
 ## 🛡️ Notification exception strategies
 
 When a notification handler throws, Interlink applies a configurable policy instead of leaving failure handling entirely to outbox workarounds.
@@ -680,74 +752,6 @@ public sealed class EmailFailedOutboxHandler
 Handlers are discovered by `AddInterlink` assembly scanning (same as notification handlers).
 
 They run **before** the chosen strategy rethrows or continues, so you can persist a failure even when using `StopOnFirst`.
-
-## 📊 Telemetry
-
-```bash
-dotnet add package Interlink.Extensions.Telemetry
-```
-
-```csharp
-builder.Services.AddInterlink(typeof(MyHandler).Assembly);
-builder.Services.AddInterlinkTelemetry();
-```
-
-Subscribe to activity source **`Interlink`** in OpenTelemetry:
-
-```csharp
-builder.Services.AddOpenTelemetry()
-    .WithTracing(t => t
-        .AddSource("Interlink")
-        .AddAspNetCoreInstrumentation()
-        .AddOtlpExporter());
-```
-
-| Operation | Activity name |
-|-----------|----------------|
-| `Send` | `Interlink.Send {Request}` |
-| `Publish` | `Interlink.Publish {Notification}` |
-| `CreateStream` | `Interlink.CreateStream {Request}` |
-
-Failed operations set activity status to **Error** and add exception tags.
-
----
-
-## ASP.NET Core controller examples
-
-```csharp
-[ApiController]
-[Route("api/[controller]")]
-public class PetsController(ISender sender) : ControllerBase
-{
-    [HttpGet]
-    public async Task<ActionResult<List<string>>> GetAll(CancellationToken ct)
-    {
-        var pets = await sender.Send(new GetAllPetsQuery(), ct);
-        return Ok(pets);
-    }
-
-    [HttpPost]
-    public async Task<IActionResult> Create([FromBody] CreatePetRequest body, CancellationToken ct)
-    {
-        await sender.Send(new CreatePetCommand(body.Name), ct);
-        return Created();
-    }
-
-    [HttpDelete("{id:int}")]
-    public async Task<IActionResult> Delete(int id, CancellationToken ct)
-    {
-        await sender.Send(new DeletePetCommand(id), ct);
-        return NoContent();
-    }
-}
-
-public sealed record CreatePetRequest(string Name);
-```
-
-| HTTP | Interlink | Typical result |
-|------|-----------|----------------|
-| GET | `IRequest<T>` | `Ok(result)` |
-| POST / PUT / DELETE | `IRequest` | `Created()` / `NoContent()` |
 
 ---
 
