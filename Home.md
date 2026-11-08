@@ -28,33 +28,38 @@
 18. [Interlink.Extensions.Validation](#interlinkextensionsvalidation)
 19. [Interlink.AspNetCore](#interlinkaspnetcore)
 20. [Interlink.Analyzers](#interlinkanalyzers)
-21. [ASP.NET Core controller examples](#aspnet-core-controller-examples)
-22. [API reference (overview)](#api-reference-overview)
-23. [Versioning and releases](#versioning-and-releases)
-24. [Troubleshooting](#troubleshooting)
+21. [Interlink.Extensions.Telemetry](#interlinkextensionstelemetry)
+22. [ASP.NET Core controller examples](#aspnetcorecontrollerexamples)
+23. [Notification exception handlers (outbox-friendly)](#notificationexceptionhandlers)
+24. [Notification exception strategies](#notificationexceptionstrategies)
+25. [API reference (overview)](#api-reference-overview)
+26. [Versioning and releases](#versioning-and-releases)
+27. [Troubleshooting](#troubleshooting)
 
 ---
 
 ## Features
 
-- 🧩 Simple mediator pattern for request/response
-- 🔁 Publish/Subscribe notification system
-- ⚡ Notification publish strategies (sequential / parallel)
-- 🔔 Notification pipeline behaviors
-- ⏱️ Optional request timeout behavior
-- 📡 Streaming requests (`IStreamRequest` / `CreateStream`)
-- 🎯 Unified `IMediator` combines `ISender` + `IPublisher`
-- 🧠 Request/response mediation (`ISender`)
-- 🪝Publish/subscribe notifications (`IPublisher`)
-- ⚪ Unit support for fire-and-forget / void commands (`IRequest` / `IRequest<Unit>`)
-- 🔧 Pipeline behaviors (logging, validation, etc.) (ordered)
-- 🔄 Pre and Post Processors for enhanced lifecycle control
-- 🔍 Assembly scanning and DI registration (`AddInterlink`)
-- 🧪 Optional custom service factory
-- 🚨 Dedicated `HandlerNotFoundException`
-- 📦 Optional packages: logging, FluentValidation, ASP.NET Core, analyzer
-- ✅ Compatible with .NET Standard 2.0+ through modern .NET (see package TFMs)
-
+* 🧩 Simple mediator pattern for request/response
+* 🔁 Publish/Subscribe notification system
+* ⚡ Notification publish strategies (sequential / parallel)
+* 🔔 Notification pipeline behaviors
+* ⏱️ Optional request timeout behavior
+* 📡 Streaming requests (`IStreamRequest` / `CreateStream`)
+* 🎯 Unified `IMediator` (combines `ISender` + `IPublisher`)
+* ⚪ `Unit` support for fire-and-forget / void commands (`IRequest` / `IRequest<Unit>`)
+* 🔧 Pipeline behaviors (logging, validation, etc.)
+* 🧠 Clean separation of concerns via handlers
+* 🪝 Dependency injection support out of the box
+* 🔄 Pre and Post Processors for enhanced lifecycle control
+* 🔍 Assembly scanning for automatic handler registration
+* 🧪 Custom service factory injection
+* 🔄 Pipeline ordering via attributes or configuration
+* 🛡️ Notification exception strategies (`StopOnFirst` / `Aggregate` / `Continue`)
+* 🧰 `INotificationExceptionHandler` for per-handler failure recovery (outbox-friendly)
+* 🚨 Dedicated `HandlerNotFoundException` / `NotificationHandlerException`
+* ✅ Compatible with .NET Standard 2.0+ to .NET 10
+* 📦 Optional packages: Logging, FluentValidation, ASP.NET Core, Analyzer, **Telemetry**
 ---
 
 ## Packages
@@ -66,26 +71,27 @@
 | **Interlink.Extensions.Validation** | FluentValidation pipeline behavior |
 | **Interlink.AspNetCore** | Exception filter → ProblemDetails |
 | **Interlink.Analyzers** | Roslyn analyzer (`ILINK001` missing handler) |
+| **Interlink.Extensions.Telemetry** | OpenTelemetry-style Activity instrumentation |
 
 Each package has its own README on NuGet. The core package ships the full usage docs.
 
 ---
 
-## Installation
+## 📦 Installation
 
 ```bash
 dotnet add package Interlink
 ```
 
-Optional:
+Optional packages:
 
 ```bash
 dotnet add package Interlink.Extensions.Logging
 dotnet add package Interlink.Extensions.Validation
+dotnet add package Interlink.Extensions.Telemetry
 dotnet add package Interlink.AspNetCore
 dotnet add package Interlink.Analyzers
 ```
-
 ---
 
 ## Setup
@@ -112,7 +118,8 @@ With extensions:
 builder.Services.AddInterlink(typeof(MyHandler).Assembly);
 builder.Services.AddInterlinkLogging();
 builder.Services.AddInterlinkValidation(typeof(MyValidator).Assembly);
-builder.Services.AddInterlinkAspNetCore();
+builder.Services.AddInterlinkTelemetry();    // Activity source "Interlink"
+builder.Services.AddInterlinkAspNetCore();   // registers exception filter
 ```
 
 ---
@@ -636,6 +643,75 @@ Core **Interlink** package: add only where you call `ISender` / define handlers.
 
 ---
 
+## 🛡️ Notification exception strategies
+
+When a notification handler throws, Interlink applies a configurable policy instead of leaving failure handling entirely to outbox workarounds.
+
+```csharp
+builder.Services.AddInterlink(options =>
+{
+    options.PublishStrategy = PublishStrategy.Parallel;
+    options.NotificationExceptionStrategy = NotificationExceptionStrategy.Aggregate;
+}, typeof(MyHandler).Assembly);
+```
+
+| Strategy | Behavior |
+|----------|----------|
+| **StopOnFirst** (default) | Stop and rethrow the first handler failure |
+| **Aggregate** | Run all handlers; if any failed, throw `AggregateException` |
+| **Continue** | Run all handlers; failures are dispatched to exception handlers and not rethrown |
+
+Failures are wrapped in `NotificationHandlerException` with `NotificationType` and `HandlerType` for diagnostics.
+
+### Notification exception handlers (outbox-friendly)
+
+```csharp
+public sealed class EmailFailedOutboxHandler
+    : INotificationExceptionHandler<UserCreated, Exception>
+{
+    public Task Handle(UserCreated notification, Exception exception, CancellationToken ct)
+    {
+        // log, write dead-letter / outbox row, compensate...
+        return Task.CompletedTask;
+    }
+}
+```
+
+Handlers are discovered by `AddInterlink` assembly scanning (same as notification handlers).
+
+They run **before** the chosen strategy rethrows or continues, so you can persist a failure even when using `StopOnFirst`.
+
+## 📊 Telemetry
+
+```bash
+dotnet add package Interlink.Extensions.Telemetry
+```
+
+```csharp
+builder.Services.AddInterlink(typeof(MyHandler).Assembly);
+builder.Services.AddInterlinkTelemetry();
+```
+
+Subscribe to activity source **`Interlink`** in OpenTelemetry:
+
+```csharp
+builder.Services.AddOpenTelemetry()
+    .WithTracing(t => t
+        .AddSource("Interlink")
+        .AddAspNetCoreInstrumentation()
+        .AddOtlpExporter());
+```
+
+| Operation | Activity name |
+|-----------|----------------|
+| `Send` | `Interlink.Send {Request}` |
+| `Publish` | `Interlink.Publish {Notification}` |
+| `CreateStream` | `Interlink.CreateStream {Request}` |
+
+Failed operations set activity status to **Error** and add exception tags.
+
+---
+
 ## ASP.NET Core controller examples
 
 ```csharp
@@ -711,11 +787,23 @@ services.AddInterlink([configure], [assemblies])
 
 ## Versioning and releases
 
-- NuGet package versions are **immutable**. Fixes require a new version (e.g. `1.5.1` → `1.5.2`).
-- Packages in the suite may version **independently**. Only bump packages you changed.
-- Git tags (e.g. `v1.5.2`) are **repo-level** and can only be used once. They do not have to match every package version.
-- Prefer tag-based or manual `dotnet nuget push` with `--skip-duplicate`.
-- Additive APIs (such as `Unit` / `IRequest`) are non-breaking for existing `IRequest<T>` users.
+| Version   | Status     | Highlights                                                                 |
+|-----------|------------|----------------------------------------------------------------------------|
+| 1.0 – 1.3 | ✅ Released | Core mediator, notifications, pipelines, pre/post, performance             |
+| 1.4       | ✅ Released | .NET Standard 2.0+                                                         |
+| 1.5       | ✅ Released | Logging, Validation, ASP.NET Core, Analyzer, exceptions, ordering fixes    |
+| 1.5.1     | ✅ Released | `Unit` support for fire-and-forget / void commands (`IRequest` / `IRequest<Unit>`) |
+| 1.5.2     | ✅ Released | Unified `IMediator` (`ISender` + `IPublisher`) |
+| 1.6.0     | ✅ Released | Streaming, publish strategies, notification pipelines, timeout, ILINK002 |
+| **1.7.0** | ✅ Current  | Notification exception strategies, exception handlers, Telemetry package |
+
+### Future ideas
+
+* Request exception handlers (`IRequestExceptionHandler`)
+* Constrained / filtered behaviors (command vs query vs stream)
+* Minimal API helpers
+* Source-generated handler registration (AOT-friendly)
+* Dynamic / externalized pipeline configuration
 
 ---
 
@@ -748,19 +836,6 @@ Use Error List filter **Build Only** (or rebuild and try **Build + IntelliSense*
 ### Pipeline behavior order unexpected
 
 Set `[PipelineOrder(n)]` or `AddBehavior(typeof(...), order: n)`. Lower runs first.
-
----
-
-## Related roadmap ideas
-
-Possible future directions (not all shipped):
-
-- Streaming requests (`IAsyncEnumerable`)
-- Notification publish strategies (parallel / stop-on-error)
-- Notification pipeline behaviors
-- OpenTelemetry / metrics package
-- Stronger analyzer rules (duplicate handlers, etc.)
-- Further AOT-friendly registration
 
 ---
 
